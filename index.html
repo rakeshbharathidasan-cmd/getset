@@ -267,6 +267,9 @@ body.peek .scrim{background:transparent!important;backdrop-filter:none!important
 .conf{position:fixed;top:-12px;width:8px;height:14px;z-index:50;pointer-events:none;animation:cf 2.6s ease-in forwards}
 @keyframes cf{to{transform:translateY(110vh) rotate(720deg)}}
 .empty{text-align:center;padding:24px 12px;color:var(--muted)}.empty .e{font-size:42px;display:block;margin-bottom:6px;animation:float 3s ease-in-out infinite}
+.lap{cursor:pointer}.lnotes{grid-column:2/-1;font-size:12px;color:var(--muted);line-height:1.45;margin-top:-2px}
+.nrow .tx{color:var(--faint);font-weight:900;padding:0 4px}.nrow{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips .chip.on{background:color-mix(in srgb,var(--c,#7c5cff) 30%,var(--s2));border-color:var(--c,#7c5cff);color:#fff}
 </style>
 <style id="lookCss"></style><style id="btnCss"></style>
 </head>
@@ -299,7 +302,7 @@ const KEY = 'getset.v1', MIN = 60000, DAY = 86400000;
 const DEF_STEPS = [
   ['dress','Dress selection','👔','#7c5cff',4],['table','Table setup','🍽️','#2ec5ff',5],['brush','Brushing','🪥','#1fd68a',4],['rest','Restroom','🚻','#ffb020',6],
   ['bath','Bathing','🛁','#ff4fa3',12],['dressup','Dress up','👕','#9b3fd6',7],['makeup','Makeup','💄','#f0428f',3],['bfast','Breakfast','🍳','#ff6a13',12],
-  ['lunch','Lunch','🍱','#12a874',4],['dinner','Dinner','🍛','#e8364a',4],['shoe','Shoe polish','👞','#f59f00',3],['rapido','Rapido booking','🛵','#3d63e0',2],
+  ['lunch','Lunch','🍱','#12a874',4],['dinner','Dinner','🍛','#e8364a',4],['shoe','Shoe polish','👞','#f59f00',3],['touchup','Touch-up workout','💪','#0aa6d6',10],['rapido','Rapido booking','🛵','#3d63e0',2],
 ].map(([id, n, e, c, m]) => ({id, n, e, c, m, est:true, off:false}));
 const PAL = ['#7c5cff','#2ec5ff','#1fd68a','#ffb020','#ff4fa3','#9b3fd6','#f0428f','#ff6a13','#12a874','#e8364a','#f59f00','#3d63e0','#0aa6d6','#8a3ffc'];
 const fresh = () => ({steps:DEF_STEPS.map(s => ({...s})), sessions:[], active:null, settings:{sound:true, leave:'08:30', useLeave:true, staleH:4}, wish:[]});
@@ -307,6 +310,7 @@ const fresh = () => ({steps:DEF_STEPS.map(s => ({...s})), sessions:[], active:nu
 /* ===================== state ===================== */
 let S;
 try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); S = d && Array.isArray(d.sessions) ? {...fresh(), ...d, settings:{...fresh().settings, ...(d.settings || {})}} : fresh(); } catch(e) { S = fresh(); }
+if (!S.v2) { if (!S.steps.some(x => x.id === 'touchup')) { const st = {id:'touchup', n:'Touch-up workout', e:'💪', c:'#0aa6d6', m:10, est:true, off:false}; const i = S.steps.findIndex(x => x.id === 'rapido'); if (i >= 0) S.steps.splice(i, 0, st); else S.steps.push(st); } S.gone = S.gone || []; S.v2 = 1; }
 let warned = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) { if (!warned) { warned = true; toast('Could not save on this device'); } } };
 const UI = {tab:'today', range:30, calM:null, calSel:null};
@@ -331,7 +335,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
 const sd = a => { if (a.length < 2) return 0; const m = avg(a); return Math.sqrt(avg(a.map(x => (x - m) ** 2))); };
-const step = id => S.steps.find(s => s.id === id) || {id, n:'Removed step', e:'•', c:'#646a9e', m:0, est:false, off:true};
+const step = id => S.steps.find(s => s.id === id) || (S.gone || []).find(s => s.id === id) || {id, n:'Removed step', e:'•', c:'#646a9e', m:0, est:false, off:true};
 const visible = () => S.steps.filter(s => !s.off);
 const lightOf = hex => { const h = String(hex || '').replace('#', ''); if (h.length < 6) return 0; const [r, g, b] = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
 
@@ -488,13 +492,36 @@ function renderToday(){
     h += `<section class="card"><div class="ch"><h3>${s ? "Today's breakup" : 'Last time · ' + longDay(src.date)}</h3><span>${s ? `started ${hm(s.start)}` : mins(tot)}</span></div>
       <div class="strip">${src.laps.map(l => `<i style="width:${(lapMs(src, l, now) / tot * 100).toFixed(2)}%;background:${step(l.step).c}"></i>`).join('')}</div>
       <div class="legend">${es.slice(0, 8).map(([id, ms]) => `<span><i style="background:${step(id).c}"></i>${step(id).e} ${mmss(ms)}</span>`).join('')}</div></section>`;
-    if (s) h += `<section class="card"><div class="ch"><h3>Laps</h3><span>vs your average</span></div>${s.laps.slice().reverse().map(l => lapRow(s, l, ST, now)).join('')}</section>`;
+    if (s) h += `<section class="card"><div class="ch"><h3>Laps</h3><span>tap a lap for notes or time</span></div>${s.laps.slice().reverse().map(l => lapRow(s, l, ST, now)).join('')}</section>`;
   } else h += `<section class="card empty"><span class="e">⏱️</span>Tomorrow morning, tap <b>Dress selection</b> (or any step) the moment you begin. Each next tap closes the previous step and logs its time.</section>`;
+  h += `<button class="btn" style="margin-bottom:14px" data-act="missed">⏱ Log a step I forgot to time</button>`;
   return h;
 }
 function lapRow(s, l, ST, now){ const ms = lapMs(s, l, now), st = step(l.step), a = ST.per[l.step] && ST.per[l.step].avg, live = l.b == null;
-  return `<div class="lap" style="--c:${st.c}"><span class="e">${st.e}</span><div><div class="n">${esc(st.n)}${live ? ' <span class="small" style="color:' + st.c + '">· live</span>' : ''}</div><div class="s">${hm(l.a)}${l.b ? ' → ' + hm(l.b) : ''}</div></div>
-    <div class="v">${clockT(ms)}${a && !live ? `<small class="${ms <= a ? 'up' : 'dn'}">${signed(ms - a)}</small>` : a ? `<small class="faint">avg ${mmss(a)}</small>` : ''}</div></div>`; }
+  return `<div class="lap" style="--c:${st.c}" data-act="lapedit" data-s="${s.id}" data-a="${l.a}" role="button"><span class="e">${st.e}</span><div><div class="n">${esc(st.n)}${live ? ' <span class="small" style="color:' + st.c + '">· live</span>' : ''}</div><div class="s">${hm(l.a)}${l.b ? ' → ' + hm(l.b) : ''}</div></div>
+    <div class="v">${clockT(ms)}${a && !live ? `<small class="${ms <= a ? 'up' : 'dn'}">${signed(ms - a)}</small>` : a ? `<small class="faint">avg ${mmss(a)}</small>` : ''}</div>
+    ${(l.notes || []).length ? `<div class="lnotes">${l.notes.map(n => `<div>📝 <span class="faint">${hm(n.t)}</span> ${esc(n.text)}</div>`).join('')}</div>` : ''}</div>`; }
+const findLap = (sid, a) => { const s = S.sessions.find(x => x.id === sid); return s ? [s, s.laps.find(l => String(l.a) === String(a))] : [null, null]; };
+let LE = null;
+function sheetLap(sid, a){
+  const [s, l] = findLap(sid, a); if (!s || !l) return; LE = {sid, a:l.a}; const st = step(l.step), live = l.b == null, m = Math.round(lapMs(s, l) / MIN);
+  sheet(`<h3>${st.e} ${esc(st.n)}</h3><p class="small muted" style="margin-top:-6px">${hm(l.a)}${l.b ? ' → ' + hm(l.b) : ' · running now'}</p>
+    <div class="lbl" style="margin-top:6px">📝 Notes & updates</div>
+    ${(l.notes || []).map((n, i) => `<div class="nrow"><span><b class="faint">${hm(n.t)}</b> ${esc(n.text)}</span><button class="tx" data-act="lnotedel" data-i="${i}">✕</button></div>`).join('') || '<div class="small faint" style="margin:4px 0 8px">No notes yet. Jot what you did, what slowed you, or an idea to save time.</div>'}
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:6px"><input id="lnText" placeholder="e.g. Ironed shirt the night before — saved 3 min" maxlength="160"><button class="btn sm pri" data-act="lnoteadd">Add</button></div>
+    <div class="lbl" style="margin-top:16px">⏱ Set the time manually</div>
+    <div class="small faint" style="margin-bottom:6px">${live ? 'Started earlier but forgot to tap? Set how long it has been running.' : 'Correct how long this step took.'}</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr) 90px;gap:6px">${[3, 5, 10, 15].map(v => `<button class="btn sm" data-act="lapmin" data-v="${v}">${v} min</button>`).join('')}<input id="lapM" type="number" min="0" max="240" value="${m}" inputmode="numeric" style="text-align:center"></div>
+    <div class="acts"><button class="btn danger" data-act="lapdel">Remove lap</button><button class="btn pri" data-act="lapset">Save time</button></div>`);
+}
+function sheetMissed(){
+  const s = activeS(), cl = curLap(s);
+  sheet(`<h3>⏱ Log a step I forgot to time</h3><p class="small muted" style="margin-top:-6px">For when the app wasn't running. It's added ${cl ? `just before <b>${esc(step(cl.step).n)}</b>` : 'ending now'}.</p>
+    <div class="lbl">Which step?</div><div class="chips">${visible().map(st => `<button class="chip" style="--c:${st.c}" data-act="mstep" data-v="${st.id}">${st.e} ${esc(st.n)}</button>`).join('')}</div>
+    <div class="lbl" style="margin-top:12px">How long?</div><div style="display:grid;grid-template-columns:repeat(4,1fr) 90px;gap:6px">${[3, 5, 10, 15].map(v => `<button class="btn sm" data-act="mmin" data-v="${v}">${v} min</button>`).join('')}<input id="mM" type="number" min="1" max="240" value="10" inputmode="numeric" style="text-align:center"></div>
+    <div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="msave">Add step</button></div>`);
+  UI.mstep = null;
+}
 
 /* ---------- live tick ---------- */
 function tick(){
@@ -609,7 +636,7 @@ function sheetSteps(){
   const list = S.steps;
   sheet(`<h3>✏️ Steps</h3><p class="small muted" style="margin-top:-6px">Tap the emoji to change it. ↑↓ sets the order (Next step follows it).</p>
     <div id="seList">${list.map((st, i) => `<div class="se" style="--c:${st.c}" data-emhost><button class="em" data-act="emopen" data-t="se_${st.id}">${st.e}</button><input id="se_${st.id}" type="hidden" value="${esc(st.e)}"><input value="${esc(st.n)}" data-sn="${st.id}" maxlength="22"><input type="color" value="${st.c}" data-sc="${st.id}"><button class="mv" data-act="smove" data-id="${st.id}" data-v="-1" ${i ? '' : 'disabled'}>↑</button><button class="mv" data-act="smove" data-id="${st.id}" data-v="1" ${i < list.length - 1 ? '' : 'disabled'}>↓</button></div>
-      <div class="se2"><label><input type="checkbox" data-sv="${st.id}" ${st.off ? '' : 'checked'}>Show</label><label><input type="checkbox" data-est="${st.id}" ${st.est ? 'checked' : ''}>In ETA</label><label>Usual <input type="number" min="0" max="120" value="${st.m}" data-mset="${st.id}"> min</label>${st.custom ? `<button data-act="sdel" data-id="${st.id}">Delete</button>` : ''}</div>`).join('')}</div>
+      <div class="se2"><label><input type="checkbox" data-sv="${st.id}" ${st.off ? '' : 'checked'}>Show</label><label><input type="checkbox" data-est="${st.id}" ${st.est ? 'checked' : ''}>In ETA</label><label>Usual <input type="number" min="0" max="120" value="${st.m}" data-mset="${st.id}"> min</label>${true ? `<button data-act="sdel" data-id="${st.id}">Delete</button>` : ''}</div>`).join('')}</div>
     <div class="acts"><button class="btn" data-act="sadd">＋ Add a step</button><button class="btn pri" data-act="close">Done</button></div>
     <div class="note">Hidden steps keep their history. The colour square sets the tile colour.</div>`);
 }
@@ -777,7 +804,27 @@ const A = {
   steps: () => sheetSteps(),
   smove: el => { const i = S.steps.findIndex(s => s.id === el.dataset.id), j = i + +el.dataset.v; if (j < 0 || j >= S.steps.length) return; [S.steps[i], S.steps[j]] = [S.steps[j], S.steps[i]]; save(); snd('tap'); keepScroll(sheetSteps); },
   sadd: () => { const st = {id:'s' + uid(), n:'New step', e:'⭐', c:PAL[S.steps.length % PAL.length], m:5, est:true, off:false, custom:true}; S.steps.push(st); save(); snd('save'); keepScroll(sheetSteps, 99999); setTimeout(() => { const i = document.querySelector(`[data-sn="${st.id}"]`); if (i) { i.focus(); i.select(); } }, 350); },
-  sdel: el => { if (S.sessions.some(s => s.laps.some(l => l.step === el.dataset.id))) { const st = S.steps.find(s => s.id === el.dataset.id); st.off = true; save(); toast('It has history, so it was hidden instead'); } else S.steps = S.steps.filter(s => s.id !== el.dataset.id); save(); snd('del'); keepScroll(sheetSteps); },
+  lapedit: el => { snd('tap'); sheetLap(el.dataset.s, el.dataset.a); },
+  lnoteadd: () => { const [s, l] = findLap(LE.sid, LE.a), v = ($('lnText').value || '').trim(); if (!l || !v) return toast('Write a note first'); (l.notes = l.notes || []).push({t:Date.now(), text:v}); save(); snd('save'); keepScroll(() => sheetLap(LE.sid, LE.a)); },
+  lnotedel: el => { const [s, l] = findLap(LE.sid, LE.a); if (!l) return; l.notes.splice(+el.dataset.i, 1); save(); snd('del'); keepScroll(() => sheetLap(LE.sid, LE.a)); },
+  lapmin: el => { $('lapM').value = el.dataset.v; snd('tap'); },
+  lapset: () => { const [s, l] = findLap(LE.sid, LE.a), m = +$('lapM').value; if (!l || !(m >= 0)) return; const now = Date.now();
+    if (l.b == null) { l.a = now - m * MIN; s.laps.forEach(x => { if (x !== l && x.b != null && x.b > l.a) x.b = Math.max(x.a, l.a); }); s.laps = s.laps.filter(x => x !== l && !(x.b != null && x.b - x.a < 1000 && x.a >= l.a)).sort((x, y) => x.a - y.a).concat(l); }
+    else { l.b = l.a + m * MIN; s.laps.sort((x, y) => x.a - y.a); } s.start = Math.min(s.start, ...s.laps.map(x => x.a)); if (s.end) s.end = Math.max(...s.laps.map(x => x.b || x.a)); save(); snd('save'); closeSheet(); toast(`⏱ ${step(l.step).e} set to ${m} min`); },
+  lapdel: el => arm(el, () => { const [s, l] = findLap(LE.sid, LE.a); if (!l) return; s.laps = s.laps.filter(x => x !== l); save(); snd('del'); closeSheet(); toast('Lap removed'); }),
+  missed: () => { snd('tap'); sheetMissed(); },
+  mstep: el => { UI.mstep = el.dataset.v; document.querySelectorAll('[data-act="mstep"]').forEach(b => b.classList.toggle('on', b === el)); snd('tap'); },
+  mmin: el => { $('mM').value = el.dataset.v; snd('tap'); },
+  msave: () => { if (!UI.mstep) return toast('Pick the step'); const m = +$('mM').value; if (!(m > 0)) return toast('Enter the minutes');
+    let s = activeS(); const cl = curLap(s), end = cl ? cl.a : Date.now(), a = end - m * MIN;
+    if (!s) { s = {id:uid(), date:today(), start:a, end:null, laps:[], pauses:[], paused:null}; S.sessions.push(s); S.active = s.id; }
+    s.laps.push({step:UI.mstep, a, b:end, manual:true}); s.laps.sort((x, y) => x.a - y.a); s.start = Math.min(s.start, a);
+    if (cl) { /* keep the running step last */ s.laps = s.laps.filter(x => x !== cl).concat(cl); }
+    save(); snd('save'); closeSheet(); toast(`${step(UI.mstep).e} ${esc(step(UI.mstep).n)} · ${m} min added`); },
+  sdel: el => { const st = S.steps.find(s => s.id === el.dataset.id); if (!st) return; const used = S.sessions.filter(s => s.laps.some(l => l.step === st.id)).length;
+    if (!confirm(`Delete "${st.n}"?${used ? `\n\nIt appears in ${used} past session${used === 1 ? '' : 's'}. Those times stay in your history under this name.` : ''}`)) return;
+    if (used) { S.gone = S.gone || []; S.gone.push({...st, off:true}); } S.steps = S.steps.filter(s => s !== st); save(); snd('del'); keepScroll(sheetSteps);
+    toast(`${st.e} ${esc(st.n)} deleted`, {label:'Undo', fn:() => { S.steps.push(st); S.gone = (S.gone || []).filter(g => g.id !== st.id); save(); render(false); }}); },
   emopen: el => emToggle(el.dataset.t),
   empick: el => { const t = el.dataset.t, e = el.dataset.e; if (t.startsWith('se_')) { const st = S.steps.find(s => s.id === t.slice(3)); if (st) { st.e = e; save(); } snd('tap'); keepScroll(sheetSteps); return; } const inp = $(t); if (inp) inp.value = e; const p = $('pk_' + t); if (p) p.remove(); },
   emtype: el => { const v = ($('emIn_' + el.dataset.t).value || '').trim(); if (!v || /^[\w\s.,]+$/.test(v)) { snd('err'); return toast('Type or paste an emoji'); } A.empick({dataset:{t:el.dataset.t, e:v}}); },
